@@ -1,0 +1,27 @@
+{
+  "sala-vinicius-silva-df0f80": {
+    "name": "Sala de Vinicius Silva",
+    "ownerId": "google_108103098810803870202",
+    "ownerName": "Vinicius Silva",
+    "inviteToken": "e08173055e45f1919f3bf475",
+    "allowedUserIds": [
+      "google_108103098810803870202"
+    ],
+    "allowedUsers": [
+      {
+        "id": "google_108103098810803870202",
+        "name": "Vinicius Silva",
+        "role": "owner",
+        "createdAt": "2026-11-25T00:25:58.855Z"
+      }
+    ]
+  },
+  "test-room": {
+    "name": "test-room",
+    "ownerId": null,
+    "ownerName": "Público",
+    "inviteToken": "17886df8fb753b5ac80a01c6",
+    "allowedUserIds": [],
+    "allowedUsers": []
+  }
+}

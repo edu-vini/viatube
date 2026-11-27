@@ -1,0 +1,13 @@
+node_modules/
+.env
+.DS_Store
+Thumbs.db
+server/videos/*
+!server/videos/.gitkeep
+
+# Secrets and credentials (local only, never commit)
+.secrets/
+.env.deploy
+.env.*.local
+*.token
+

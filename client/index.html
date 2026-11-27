@@ -1,0 +1,838 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <title>ViaTube - Watch Party Sincronizado</title>
+  <link rel="stylesheet" href="css/style.css?v=23" />
+  <!-- Font Awesome for modern icons -->
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css" />
+  <!-- Google Fonts -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <!-- Google Identity Services SDK -->
+  <script src="https://accounts.google.com/gsi/client" async defer></script>
+  <!-- Socket.io Client -->
+  <script src="/socket.io/socket.io.js"></script>
+  <!-- YouTube IFrame Player API -->
+  <script src="https://www.youtube.com/iframe_api"></script>
+</head>
+<body class="dark-theme">
+
+  <!-- ======================================================================
+       Full-Screen Login Screen (Required to enter the system)
+       ====================================================================== -->
+  <div id="loginScreen" class="login-screen active">
+    <div class="login-card">
+      <div class="login-brand">
+        <div class="login-logo-circle">
+          <i class="fa-solid fa-play"></i>
+        </div>
+        <h1>Via<span class="highlight">Tube</span></h1>
+        <p class="login-tagline">Assista a vídeos sincronizados em tempo real com amigos.</p>
+      </div>
+
+      <div class="login-content">
+        <div class="login-section-title">
+          <span>Faça login com sua conta Google</span>
+        </div>
+
+        <!-- Google Sign-In Container -->
+        <div id="googleBtnWrapper" class="google-btn-wrapper">
+          <div id="g_id_signin_placeholder">
+            <!-- Rendered by Google Identity Services -->
+          </div>
+        </div>
+      </div>
+
+      <div class="login-footer">
+        <i class="fa-solid fa-shield-halved"></i>
+        <span>Acesso protegido e autenticado</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- ======================================================================
+       Protected Main Application
+       ====================================================================== -->
+  <div id="appContainer" class="app-container hidden">
+    <!-- Top Navigation Header -->
+    <header class="navbar">
+      <div class="nav-left">
+        <div class="logo">
+          <i class="fa-solid fa-play-circle logo-icon"></i>
+          <span>Via<span class="highlight">Tube</span></span>
+        </div>
+        <div class="room-badge" id="roomBadgeContainer">
+          <i class="fa-solid fa-door-open"></i>
+          <span class="room-label">Sala:</span>
+          <strong id="currentRoomDisplay">Carregando...</strong>
+          <span id="roomRoleBadge" class="room-role-badge hidden">👑 Minha Sala</span>
+          <button id="btnMyRoom" class="icon-btn hidden" title="Voltar para Minha Sala">
+            <i class="fa-solid fa-house-user"></i>
+          </button>
+          <button id="btnChangeRoom" class="icon-btn" title="Trocar de sala">
+            <i class="fa-solid fa-pen"></i>
+          </button>
+          <button id="btnCopyInvite" class="icon-btn" title="Copiar link de convite seguro">
+            <i class="fa-solid fa-share-nodes"></i>
+          </button>
+          <button id="btnRegenerateInvite" class="icon-btn hidden" title="Gerar novo link de convite (invalida o anterior)">
+            <i class="fa-solid fa-rotate"></i>
+          </button>
+        </div>
+      </div>
+
+      <div class="nav-right">
+        <!-- User Profile Pill -->
+        <div class="user-profile" id="userProfilePill">
+          <img id="userAvatarImg" class="user-avatar-small hidden" alt="Avatar" />
+          <span class="avatar-dot" id="userAvatarDot"></span>
+          <span id="userNameDisplay">Usuário</span>
+          <button id="btnLogout" class="icon-btn" title="Sair da conta">
+            <i class="fa-solid fa-right-from-bracket"></i>
+          </button>
+        </div>
+
+        <div class="online-indicator" title="Usuários conectados na sala">
+          <i class="fa-solid fa-users"></i>
+          <span id="onlineCount">1</span>
+        </div>
+
+        <button id="btnToggleScreenShare" class="btn btn-live" title="Transmitir uma aba do navegador ou tela para todos">
+          <i class="fa-solid fa-tower-broadcast"></i>
+          <span id="screenShareBtnText">Transmitir Tela</span>
+        </button>
+
+        <button id="btnOpenUploadModal" class="btn btn-primary" title="Enviar Vídeo">
+          <i class="fa-solid fa-cloud-arrow-up"></i>
+          <span class="btn-text">Enviar Vídeo</span>
+        </button>
+      </div>
+    </header>
+
+    <!-- Main Grid Layout -->
+    <main class="main-container">
+      <!-- Left: Video Player Section -->
+      <section class="player-section">
+        <div class="video-wrapper" id="videoWrapper">
+          <video id="mainVideoPlayer" preload="metadata" playsinline>
+            Seu navegador não suporta a tag de vídeo HTML5.
+          </video>
+
+          <!-- YouTube IFrame Player Container (Synchronized with room) -->
+          <div id="youtubePlayerContainer" class="youtube-player-container hidden">
+            <div id="youtubePlayer"></div>
+          </div>
+
+          <!-- Center Play/Pause Animated Pulse Indicator -->
+          <div id="centerPlayPulse" class="center-play-pulse hidden">
+            <i class="fa-solid fa-play"></i>
+          </div>
+
+          <!-- Floating transparent chat for mobile landscape mode & true fullscreen -->
+          <div id="landscapeChatOverlay" class="landscape-chat-overlay"></div>
+
+          <!-- System Video Player Controls Bar (Replaces all native controls) -->
+          <div id="customPlayerControls" class="custom-player-controls">
+            <!-- Timeline / Scrubber Track -->
+            <div id="customTimelineContainer" class="custom-timeline-container">
+              <div class="custom-timeline-track">
+                <div id="customTimelineBuffered" class="custom-timeline-buffered"></div>
+                <div id="customTimelineProgress" class="custom-timeline-progress"></div>
+                <div id="customTimelineThumb" class="custom-timeline-thumb"></div>
+              </div>
+              <div id="customTimelineTooltip" class="custom-timeline-tooltip">00:00</div>
+            </div>
+
+            <!-- Controls Row -->
+            <div class="custom-controls-row">
+              <div class="controls-left">
+                <button type="button" id="btnCustomPrev" class="ctrl-btn hidden" title="Vídeo Anterior da Playlist">
+                  <i class="fa-solid fa-backward-step"></i>
+                </button>
+                <button type="button" id="btnCustomPlay" class="ctrl-btn" title="Reproduzir / Pausar (Espaço)">
+                  <i class="fa-solid fa-play"></i>
+                </button>
+                <button type="button" id="btnCustomNext" class="ctrl-btn hidden" title="Próximo Vídeo da Playlist">
+                  <i class="fa-solid fa-forward-step"></i>
+                </button>
+                <div class="volume-control-group">
+                  <button type="button" id="btnCustomMute" class="ctrl-btn" title="Silenciar / Ativar Som (M)">
+                    <i class="fa-solid fa-volume-high"></i>
+                  </button>
+                  <input type="range" id="customVolumeSlider" class="custom-volume-slider" min="0" max="1" step="0.05" value="1" title="Volume" />
+                </div>
+                <span id="customTimeDisplay" class="custom-time-display">00:00 / 00:00</span>
+              </div>
+
+              <div class="controls-right">
+                <button type="button" id="btnCustomResync" class="ctrl-btn" title="Forçar Ressincronização">
+                  <i class="fa-solid fa-rotate"></i>
+                </button>
+                <button type="button" id="btnFsChatToggle" class="ctrl-btn" title="Abrir Chat na Tela Cheia">
+                  <i class="fa-solid fa-comment-dots"></i>
+                </button>
+                <button type="button" id="btnPlayerFullscreen" class="ctrl-btn" title="Alternar Tela Cheia (F)">
+                  <i class="fa-solid fa-expand"></i>
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Floating Fullscreen Chat Input Bar -->
+          <div id="fsChatInputBar" class="fs-chat-input-bar hidden">
+            <input type="text" id="fsChatInput" placeholder="Mensagem no chat..." maxlength="400" autocomplete="off" />
+            <button type="button" id="btnFsSend" class="btn-fs-send" title="Enviar"><i class="fa-solid fa-paper-plane"></i></button>
+          </div>
+
+          <!-- Prompt button for true fullscreen in landscape if gesture was required -->
+          <button id="btnLandscapeFsPrompt" class="landscape-fs-prompt" type="button" title="Expandir para Tela Cheia Real">
+            <i class="fa-solid fa-expand"></i> Tela Cheia
+          </button>
+
+          <!-- Overlay when no video is selected -->
+          <div id="noVideoOverlay" class="player-overlay active">
+            <div class="overlay-card">
+              <i class="fa-solid fa-film overlay-icon"></i>
+              <h2>Nenhum vídeo selecionado</h2>
+              <p>Envie um vídeo ou escolha um na aba Vídeos abaixo para assistir juntos.</p>
+              <div class="overlay-actions">
+                <button class="btn btn-live" id="btnQuickScreenShare">
+                  <i class="fa-solid fa-tower-broadcast"></i> Transmitir Aba / Disney+
+                </button>
+                <button class="btn btn-primary" id="btnQuickUpload">
+                  <i class="fa-solid fa-cloud-arrow-up"></i> Enviar Vídeo
+                </button>
+                <button class="btn btn-secondary" id="btnQuickGdrive">
+                  <i class="fa-brands fa-google-drive"></i> Link do Google Drive
+                </button>
+                <button class="btn btn-secondary" id="btnQuickTorrent">
+                  <i class="fa-solid fa-magnet"></i> Torrent / Magnet
+                </button>
+                <button class="btn btn-secondary" id="btnQuickYoutube">
+                  <i class="fa-brands fa-youtube" style="color: #ef4444;"></i> YouTube
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Sync Feedback Pill -->
+          <div id="syncStatusPill" class="sync-pill">
+            <span class="sync-dot"></span>
+            <span id="syncStatusText">Sincronizado</span>
+          </div>
+        </div>
+
+        <!-- Playlist Active Playing Banner -->
+        <div id="playlistPlayingBanner" class="playlist-playing-banner hidden">
+          <div class="playlist-banner-left">
+            <i class="fa-solid fa-list-ul playlist-banner-icon"></i>
+            <div class="playlist-banner-text">
+              <div class="playlist-banner-label">Tocando Playlist:</div>
+              <div class="playlist-banner-main">
+                <strong id="playlistBannerTitle">Nome da Playlist</strong>
+                <span id="playlistBannerCounter" class="playlist-counter-pill">1 / 5</span>
+              </div>
+            </div>
+          </div>
+          <div class="playlist-banner-controls">
+            <button type="button" id="btnPlaylistPrev" class="btn btn-outline btn-sm" title="Vídeo Anterior da Playlist">
+              <i class="fa-solid fa-backward-step"></i> <span class="banner-btn-text">Anterior</span>
+            </button>
+            <button type="button" id="btnPlaylistNext" class="btn btn-outline btn-sm" title="Próximo Vídeo da Playlist">
+              <span class="banner-btn-text">Próximo</span> <i class="fa-solid fa-forward-step"></i>
+            </button>
+            <button type="button" id="btnPlaylistStop" class="icon-btn" title="Encerrar Playlist">
+              <i class="fa-solid fa-xmark"></i>
+            </button>
+          </div>
+        </div>
+
+        <!-- Video Details Bar -->
+        <div class="video-info-bar">
+          <div class="video-meta">
+            <div id="liveStreamBadge" class="live-stream-badge hidden">
+              <span class="live-pulse"></span>
+              <span>AO VIVO</span>
+              <strong id="liveStreamAuthor">Lucas</strong>
+            </div>
+            <h1 id="currentVideoTitle">Nenhum vídeo em reprodução</h1>
+            <p id="currentVideoSub">Selecione ou envie um vídeo para começar a transmissão.</p>
+          </div>
+          <div class="video-actions">
+            <button id="btnResync" class="btn btn-outline" title="Forçar ressincronização com o servidor">
+              <i class="fa-solid fa-rotate"></i> <span class="resync-text">Ressincronizar</span>
+            </button>
+          </div>
+        </div>
+      </section>
+
+      <!-- Right: Sidebar (Chat and Video Library) -->
+      <aside class="sidebar-section">
+        <!-- Tabs -->
+        <div class="sidebar-tabs">
+          <button class="tab-btn active" data-tab="chatTab">
+            <i class="fa-solid fa-comments"></i> Chat
+          </button>
+          <button class="tab-btn" data-tab="videosTab">
+            <i class="fa-solid fa-photo-film"></i> Vídeos
+            <span class="badge" id="videoCountBadge">0</span>
+          </button>
+          <button class="tab-btn" data-tab="playlistsTab">
+            <i class="fa-solid fa-list-ul"></i> Playlists
+            <span class="badge" id="playlistCountBadge">0</span>
+          </button>
+          <button class="tab-btn" data-tab="usersTab">
+            <i class="fa-solid fa-user-group"></i> Na Sala
+          </button>
+        </div>
+
+        <!-- Tab Content: Chat -->
+        <div class="tab-content active" id="chatTab">
+          <div class="chat-messages" id="chatMessages">
+            <!-- Messages dynamically rendered here -->
+          </div>
+          <form class="chat-input-bar" id="chatForm">
+            <input
+              type="text"
+              id="chatInput"
+              placeholder="Digite sua mensagem e aperte Enter..."
+              autocomplete="off"
+              maxlength="400"
+            />
+            <button type="submit" class="btn btn-primary btn-icon" id="btnSendMessage" title="Enviar mensagem">
+              <i class="fa-solid fa-paper-plane"></i>
+            </button>
+          </form>
+        </div>
+
+        <!-- Tab Content: Video Library -->
+        <div class="tab-content" id="videosTab">
+          <div class="library-header">
+            <span>Vídeos da Sala</span>
+            <div class="library-header-actions">
+              <button id="btnRefreshVideos" class="icon-btn" title="Atualizar lista">
+                <i class="fa-solid fa-arrows-rotate"></i>
+              </button>
+            </div>
+          </div>
+          <div class="video-list" id="videoList">
+            <div class="loading-spinner">
+              <i class="fa-solid fa-spinner fa-spin"></i> Carregando vídeos...
+            </div>
+          </div>
+        </div>
+
+        <!-- Tab Content: Playlists -->
+        <div class="tab-content" id="playlistsTab">
+          <!-- View 1: Main Playlists List -->
+          <div id="playlistsMainView">
+            <div class="library-header">
+              <span>Playlists</span>
+              <div class="library-header-actions">
+                <button id="btnOpenCreatePlaylistModal" class="btn btn-primary btn-sm" title="Criar Nova Playlist">
+                  <i class="fa-solid fa-plus"></i> <span class="btn-text">Nova Playlist</span>
+                </button>
+                <button id="btnRefreshPlaylists" class="icon-btn" title="Atualizar playlists">
+                  <i class="fa-solid fa-arrows-rotate"></i>
+                </button>
+              </div>
+            </div>
+            <div class="playlist-list" id="playlistsList">
+              <div class="loading-spinner">
+                <i class="fa-solid fa-spinner fa-spin"></i> Carregando playlists...
+              </div>
+            </div>
+          </div>
+
+          <!-- View 2: Playlist Detail / Items View (Hidden by default) -->
+          <div id="playlistDetailView" class="hidden">
+            <div class="playlist-detail-header">
+              <button id="btnBackToPlaylists" class="icon-btn" title="Voltar para todas as playlists">
+                <i class="fa-solid fa-arrow-left"></i>
+              </button>
+              <div class="playlist-detail-title-group">
+                <h4 id="detailPlaylistTitle">Nome da Playlist</h4>
+                <span id="detailPlaylistMeta">0 vídeos</span>
+              </div>
+            </div>
+            <div class="playlist-detail-actions-bar">
+              <button id="btnPlayFullPlaylist" class="btn btn-primary btn-sm" title="Reproduzir playlist completa na sala">
+                <i class="fa-solid fa-play"></i> Tocar Tudo
+              </button>
+              <button id="btnAddVideoToDetailPlaylist" class="btn btn-secondary btn-sm" title="Adicionar vídeo a esta playlist">
+                <i class="fa-solid fa-plus"></i> Adicionar
+              </button>
+              <button id="btnDeleteCurrentPlaylist" class="icon-btn" title="Excluir playlist">
+                <i class="fa-solid fa-trash"></i>
+              </button>
+            </div>
+            <div class="playlist-items-list" id="playlistItemsList">
+              <!-- Items dynamically rendered here -->
+            </div>
+          </div>
+        </div>
+
+        <!-- Tab Content: Connected Users -->
+        <div class="tab-content" id="usersTab">
+          <div class="library-header">
+            <span>Espectadores Conectados</span>
+          </div>
+          <div class="users-list" id="usersList">
+            <!-- Users listed dynamically -->
+          </div>
+        </div>
+      </aside>
+    </main>
+  </div>
+
+  <!-- Modal: Add / Upload Video -->
+  <div class="modal-overlay" id="uploadModal">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3><i class="fa-solid fa-film"></i> Adicionar Vídeo</h3>
+        <button class="icon-btn close-modal" id="btnCloseUploadModal">
+          <i class="fa-solid fa-xmark"></i>
+        </button>
+      </div>
+
+      <!-- Modal Tabs: Local Upload vs Google Drive vs Torrent -->
+      <div class="modal-tabs-header">
+        <button type="button" class="modal-tab-btn active" id="tabBtnLocalUpload">
+          <i class="fa-solid fa-cloud-arrow-up"></i> Arquivo Local
+        </button>
+        <button type="button" class="modal-tab-btn" id="tabBtnGdrive">
+          <i class="fa-brands fa-google-drive"></i> Google Drive
+        </button>
+        <button type="button" class="modal-tab-btn" id="tabBtnTorrent">
+          <i class="fa-solid fa-magnet"></i> Torrent / Magnet
+        </button>
+        <button type="button" class="modal-tab-btn" id="tabBtnYoutube">
+          <i class="fa-brands fa-youtube" style="color: #ef4444;"></i> YouTube
+        </button>
+      </div>
+
+      <!-- Tab 1: Local File Upload Form -->
+      <form id="uploadForm" class="modal-body modal-tab-pane active">
+        <div class="form-group">
+          <label for="videoTitleInput">Título do Vídeo (Opcional):</label>
+          <input
+            type="text"
+            id="videoTitleInput"
+            placeholder="Ex: Episódio 01 - Piloto"
+            maxlength="100"
+          />
+        </div>
+
+        <div class="drop-zone" id="dropZone">
+          <i class="fa-solid fa-file-video drop-icon"></i>
+          <p class="drop-main">Arraste e solte o arquivo de vídeo aqui</p>
+          <p class="drop-sub">ou toque / clique para selecionar</p>
+          <p class="drop-formats">Formatos suportados: MP4, WebM, MKV, MOV</p>
+          <input type="file" id="videoFileInput" accept="video/mp4,video/webm,video/ogg,video/quicktime,video/x-matroska" hidden />
+        </div>
+
+        <div id="selectedFileInfo" class="selected-file-info hidden">
+          <i class="fa-solid fa-film"></i>
+          <span id="selectedFileName">arquivo.mp4</span>
+          <span id="selectedFileSize" class="file-size-pill">0 MB</span>
+          <button type="button" class="icon-btn" id="btnRemoveSelectedFile" title="Remover">
+            <i class="fa-solid fa-trash"></i>
+          </button>
+        </div>
+
+        <!-- Upload Progress -->
+        <div id="uploadProgressContainer" class="progress-container hidden">
+          <div class="progress-bar-bg">
+            <div id="uploadProgressBar" class="progress-bar-fill" style="width: 0%"></div>
+          </div>
+          <div class="progress-text">
+            <span id="uploadProgressPercent">0%</span>
+            <span id="uploadStatusText">Enviando...</span>
+          </div>
+        </div>
+
+        <div class="modal-footer">
+          <button type="button" class="btn btn-secondary btn-cancel-modal" id="btnCancelUpload">Cancelar</button>
+          <button type="submit" class="btn btn-primary" id="btnSubmitUpload" disabled>
+            <i class="fa-solid fa-upload"></i> Iniciar Upload
+          </button>
+        </div>
+      </form>
+
+      <!-- Tab 2: Google Drive Link Form -->
+      <form id="gdriveForm" class="modal-body modal-tab-pane hidden">
+        <div class="form-group">
+          <label for="gdriveUrlInput">Link ou ID do Google Drive:</label>
+          <div class="input-with-action">
+            <input
+              type="text"
+              id="gdriveUrlInput"
+              placeholder="https://drive.google.com/file/d/.../view"
+              autocomplete="off"
+            />
+            <button type="button" id="btnVerifyGdrive" class="btn btn-secondary btn-sm" title="Verificar link">
+              <i class="fa-solid fa-magnifying-glass"></i> <span class="verify-btn-text">Verificar</span>
+            </button>
+          </div>
+          <span class="form-hint">
+            <i class="fa-solid fa-circle-info"></i> O arquivo deve estar compartilhado no Drive como <strong>"Qualquer pessoa com o link"</strong>.
+          </span>
+        </div>
+
+        <!-- Google Drive Preview Card -->
+        <div id="gdrivePreviewCard" class="gdrive-preview-card hidden">
+          <div class="gdrive-preview-icon">
+            <i class="fa-brands fa-google-drive"></i>
+          </div>
+          <div class="gdrive-preview-details">
+            <strong id="gdrivePreviewTitle">Título do Vídeo</strong>
+            <div class="gdrive-preview-meta">
+              <span id="gdrivePreviewSize"><i class="fa-solid fa-hard-drive"></i> --</span>
+              <span id="gdrivePreviewStatus" class="gdrive-status-pill"><i class="fa-solid fa-circle-check"></i> Link válido</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="form-group">
+          <label for="gdriveCustomTitleInput">Título Personalizado (Opcional):</label>
+          <input
+            type="text"
+            id="gdriveCustomTitleInput"
+            placeholder="Deixe vazio para usar o nome do Google Drive"
+            maxlength="100"
+          />
+        </div>
+
+        <div class="gdrive-options-box">
+          <label class="gdrive-radio-option">
+            <input type="radio" name="gdriveMode" value="stream" checked />
+            <div class="radio-details">
+              <strong><i class="fa-solid fa-bolt"></i> Streaming Direto (Instantâneo)</strong>
+              <p>Comece a assistir agora na sala sem esperar download nem gastar espaço no servidor.</p>
+            </div>
+          </label>
+          <label class="gdrive-radio-option">
+            <input type="radio" name="gdriveMode" value="download" />
+            <div class="radio-details">
+              <strong><i class="fa-solid fa-cloud-arrow-down"></i> Baixar para o Servidor</strong>
+              <p>Baixa uma cópia no disco do servidor para reprodução local permanente.</p>
+            </div>
+          </label>
+        </div>
+
+        <!-- Google Drive Progress -->
+        <div id="gdriveProgressContainer" class="progress-container hidden">
+          <div class="progress-bar-bg">
+            <div id="gdriveProgressBar" class="progress-bar-fill" style="width: 0%"></div>
+          </div>
+          <div class="progress-text">
+            <span id="gdriveProgressPercent">0%</span>
+            <span id="gdriveStatusText">Adicionando vídeo...</span>
+          </div>
+        </div>
+
+        <div class="modal-footer">
+          <button type="button" class="btn btn-secondary btn-cancel-modal" id="btnCancelGdrive">Cancelar</button>
+          <button type="submit" class="btn btn-primary" id="btnSubmitGdrive">
+            <i class="fa-solid fa-plus"></i> Adicionar Vídeo
+          </button>
+        </div>
+      </form>
+
+      <!-- Tab 3: Torrent / Magnet Form (100% In-Memory RAM Streaming) -->
+      <form id="torrentForm" class="modal-body modal-tab-pane hidden">
+        <div class="form-group">
+          <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.35rem;">
+            <label for="magnetInput" style="margin-bottom: 0;">Link Magnet ou Arquivo .torrent:</label>
+            <button type="button" id="btnTestTorrentExample" style="background: none; border: none; font-size: 0.75rem; color: #c084fc; cursor: pointer; text-decoration: underline; padding: 0;">
+              <i class="fa-solid fa-wand-magic-sparkles"></i> Exemplo: Big Buck Bunny
+            </button>
+          </div>
+          <div class="input-with-action">
+            <input
+              type="text"
+              id="magnetInput"
+              placeholder="magnet:?xt=urn:btih:... ou hash SHA-1"
+              autocomplete="off"
+            />
+            <button type="button" id="btnVerifyTorrent" class="btn btn-secondary btn-sm" title="Buscar metadados do torrent">
+              <i class="fa-solid fa-magnifying-glass"></i> <span class="verify-btn-text">Buscar</span>
+            </button>
+          </div>
+        </div>
+
+        <div class="drop-zone torrent-drop-zone" id="torrentDropZone">
+          <i class="fa-solid fa-magnet drop-icon" style="color: #a855f7;"></i>
+          <p class="drop-main">Ou arraste e solte o arquivo <strong>.torrent</strong> aqui</p>
+          <p class="drop-sub">Toque / clique para selecionar arquivo .torrent</p>
+          <input type="file" id="torrentFileInput" accept=".torrent,application/x-bittorrent" hidden />
+        </div>
+
+        <div id="selectedTorrentFileInfo" class="selected-file-info hidden">
+          <i class="fa-solid fa-magnet" style="color: #a855f7;"></i>
+          <span id="selectedTorrentFileName">arquivo.torrent</span>
+          <span id="selectedTorrentFileSize" class="file-size-pill">0 KB</span>
+          <button type="button" class="icon-btn" id="btnRemoveSelectedTorrentFile" title="Remover">
+            <i class="fa-solid fa-trash"></i>
+          </button>
+        </div>
+
+        <!-- Torrent Preview Card -->
+        <div id="torrentPreviewCard" class="torrent-preview-card hidden">
+          <div class="torrent-preview-icon">
+            <i class="fa-solid fa-film"></i>
+          </div>
+          <div class="torrent-preview-details">
+            <strong id="torrentPreviewTitle">Nome do Filme / Vídeo</strong>
+            <div class="torrent-preview-meta">
+              <span id="torrentPreviewSize"><i class="fa-solid fa-hard-drive"></i> --</span>
+              <span id="torrentPreviewPeers" class="torrent-peers-pill"><i class="fa-solid fa-users"></i> 0 peers</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="form-group">
+          <label for="torrentCustomTitleInput">Título Personalizado (Opcional):</label>
+          <input
+            type="text"
+            id="torrentCustomTitleInput"
+            placeholder="Deixe em branco para usar o nome do Torrent"
+            maxlength="100"
+          />
+        </div>
+
+        <!-- Memory Streaming Banner -->
+        <div class="torrent-memory-notice">
+          <i class="fa-solid fa-memory"></i>
+          <div>
+            <strong>Transmissão Efêmera em Memória RAM (Zero Disco)</strong>
+            <p>O vídeo toca em tempo real sem gravar nenhum arquivo no servidor. Nada fica salvo no disco.</p>
+          </div>
+        </div>
+
+        <!-- Torrent Progress Indicator -->
+        <div id="torrentProgressContainer" class="progress-container hidden">
+          <div class="progress-bar-bg">
+            <div id="torrentProgressBar" class="progress-bar-fill" style="width: 0%"></div>
+          </div>
+          <div class="progress-text">
+            <span id="torrentProgressPercent">0%</span>
+            <span id="torrentStatusText">Conectando aos seeds do torrent...</span>
+          </div>
+        </div>
+
+        <div class="modal-footer">
+          <button type="button" class="btn btn-secondary btn-cancel-modal" id="btnCancelTorrent">Cancelar</button>
+          <button type="submit" class="btn btn-primary" id="btnSubmitTorrent">
+            <i class="fa-solid fa-play"></i> Transmitir na Sala
+          </button>
+        </div>
+      </form>
+
+      <!-- Tab 4: YouTube Video Form -->
+      <form id="youtubeForm" class="modal-body modal-tab-pane hidden">
+        <div class="form-group">
+          <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.35rem;">
+            <label for="youtubeUrlInput" style="margin-bottom: 0;">Link ou ID do Vídeo do YouTube:</label>
+            <button type="button" id="btnTestYoutubeExample" style="background: none; border: none; font-size: 0.75rem; color: #f87171; cursor: pointer; text-decoration: underline; padding: 0;">
+              <i class="fa-solid fa-wand-magic-sparkles"></i> Exemplo: Rick Astley
+            </button>
+          </div>
+          <div class="input-with-action">
+            <input
+              type="text"
+              id="youtubeUrlInput"
+              placeholder="https://www.youtube.com/watch?v=... ou youtu.be/..."
+              autocomplete="off"
+            />
+            <button type="button" id="btnVerifyYoutube" class="btn btn-secondary btn-sm" title="Verificar vídeo do YouTube">
+              <i class="fa-solid fa-magnifying-glass"></i> <span class="verify-btn-text">Verificar</span>
+            </button>
+          </div>
+          <span class="form-hint">
+            <i class="fa-solid fa-circle-info"></i> Suporta links completos, links encurtados (youtu.be), Shorts, transmissões ao vivo ou ID do vídeo.
+          </span>
+        </div>
+
+        <!-- YouTube Preview Card -->
+        <div id="youtubePreviewCard" class="youtube-preview-card hidden">
+          <div class="youtube-preview-thumb-wrapper">
+            <img id="youtubePreviewThumb" src="" alt="Thumbnail" />
+            <span class="youtube-preview-badge"><i class="fa-brands fa-youtube"></i></span>
+          </div>
+          <div class="youtube-preview-details">
+            <strong id="youtubePreviewTitle">Título do Vídeo</strong>
+            <div class="youtube-preview-meta">
+              <span id="youtubePreviewAuthor"><i class="fa-solid fa-circle-user"></i> Canal</span>
+              <span id="youtubePreviewStatus" class="youtube-status-pill"><i class="fa-solid fa-circle-check"></i> Vídeo válido</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="form-group">
+          <label for="youtubeCustomTitleInput">Título Personalizado (Opcional):</label>
+          <input
+            type="text"
+            id="youtubeCustomTitleInput"
+            placeholder="Deixe em branco para usar o título do YouTube"
+            maxlength="100"
+          />
+        </div>
+
+        <!-- YouTube Online Sync Notice -->
+        <div class="youtube-online-notice">
+          <i class="fa-brands fa-youtube"></i>
+          <div>
+            <strong>Sincronização Online Oficial</strong>
+            <p>O vídeo roda direto pelo player oficial do YouTube com resolução máxima e sincronia em tempo real para todos na sala.</p>
+          </div>
+        </div>
+
+        <!-- YouTube Progress Indicator -->
+        <div id="youtubeProgressContainer" class="progress-container hidden">
+          <div class="progress-bar-bg">
+            <div id="youtubeProgressBar" class="progress-bar-fill" style="width: 100%"></div>
+          </div>
+          <div class="progress-text">
+            <span id="youtubeStatusText">Adicionando vídeo à sala...</span>
+          </div>
+        </div>
+
+        <div class="modal-footer">
+          <button type="button" class="btn btn-secondary btn-cancel-modal" id="btnCancelYoutube">Cancelar</button>
+          <button type="submit" class="btn btn-primary" id="btnSubmitYoutube">
+            <i class="fa-solid fa-play"></i> Transmitir na Sala
+          </button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Modal: Custom Dialog (Prompt, Confirm, Alert) -->
+  <div class="modal-overlay dialog-overlay" id="customDialogModal" aria-hidden="true">
+    <div class="modal-card dialog-card" role="dialog" aria-modal="true">
+      <div class="dialog-header">
+        <div class="dialog-icon-wrapper" id="dialogIconWrapper">
+          <i class="fa-solid fa-circle-question" id="dialogIcon"></i>
+        </div>
+        <div class="dialog-title-group">
+          <h3 id="dialogTitle">Confirmação</h3>
+        </div>
+        <button class="icon-btn close-modal" id="dialogBtnClose" type="button" title="Fechar">
+          <i class="fa-solid fa-xmark"></i>
+        </button>
+      </div>
+
+      <div class="dialog-body">
+        <p id="dialogMessage" class="dialog-message"></p>
+        <div id="dialogPromptContainer" class="dialog-prompt-container hidden">
+          <input type="text" id="dialogPromptInput" class="dialog-input" spellcheck="false" autocomplete="off" />
+          <div id="dialogHintBox" class="dialog-hint hidden">
+            <i class="fa-solid fa-circle-info"></i>
+            <span id="dialogHintText"></span>
+          </div>
+        </div>
+      </div>
+
+      <div class="dialog-footer">
+        <button type="button" class="btn btn-secondary" id="dialogBtnCancel">Cancelar</button>
+        <button type="button" class="btn btn-primary" id="dialogBtnConfirm">Confirmar</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal: Create / Edit Playlist -->
+  <div class="modal-overlay" id="createPlaylistModal">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3 id="createPlaylistModalTitle"><i class="fa-solid fa-list-ul"></i> Nova Playlist</h3>
+        <button class="icon-btn close-modal" id="btnCloseCreatePlaylistModal">
+          <i class="fa-solid fa-xmark"></i>
+        </button>
+      </div>
+      <form id="createPlaylistForm" class="modal-body">
+        <div class="form-group">
+          <label for="newPlaylistTitleInput">Nome da Playlist:</label>
+          <input type="text" id="newPlaylistTitleInput" placeholder="Ex: Minha Coleção de Anime" maxlength="80" required autocomplete="off" />
+        </div>
+        <div class="form-group">
+          <label for="newPlaylistDescInput">Descrição (Opcional):</label>
+          <textarea id="newPlaylistDescInput" placeholder="Ex: Melhores vídeos para assistir com os amigos" rows="2" maxlength="200" style="width: 100%; border-radius: var(--radius-sm); background: var(--bg-input); border: 1px solid var(--border-subtle); color: var(--text-main); padding: 0.6rem; font-family: inherit; font-size: 0.85rem; resize: none;"></textarea>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-secondary btn-cancel-modal" id="btnCancelCreatePlaylist">Cancelar</button>
+          <button type="submit" class="btn btn-primary" id="btnSubmitCreatePlaylist">
+            <i class="fa-solid fa-check"></i> Salvar Playlist
+          </button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Modal: Add Video to Playlist -->
+  <div class="modal-overlay" id="addToPlaylistModal">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3><i class="fa-solid fa-folder-plus"></i> Adicionar à Playlist</h3>
+        <button class="icon-btn close-modal" id="btnCloseAddToPlaylistModal">
+          <i class="fa-solid fa-xmark"></i>
+        </button>
+      </div>
+      <div class="modal-body">
+        <div class="selected-video-callout">
+          <i class="fa-solid fa-film"></i>
+          <div>
+            <div class="callout-label">Vídeo Selecionado:</div>
+            <strong id="addToPlaylistVideoTitle" class="callout-title">Título do Vídeo</strong>
+          </div>
+        </div>
+
+        <div class="form-group" style="margin-top: 1rem;">
+          <label>Selecione uma playlist existente:</label>
+          <div id="addToPlaylistOptions" class="add-to-playlist-options">
+            <!-- Playlists options listed dynamically -->
+          </div>
+        </div>
+
+        <div class="divider-text"><span>OU CRIE UMA NOVA</span></div>
+
+        <div class="quick-create-playlist-bar">
+          <input type="text" id="quickPlaylistTitleInput" placeholder="Nome da nova playlist..." maxlength="80" autocomplete="off" />
+          <button type="button" id="btnQuickCreateAndAdd" class="btn btn-primary btn-sm">
+            <i class="fa-solid fa-plus"></i> Criar e Adicionar
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal: Pick Videos to Add to Current Detail Playlist -->
+  <div class="modal-overlay" id="pickVideosModal">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3><i class="fa-solid fa-photo-film"></i> Adicionar Vídeos da Sala</h3>
+        <button class="icon-btn close-modal" id="btnClosePickVideosModal">
+          <i class="fa-solid fa-xmark"></i>
+        </button>
+      </div>
+      <div class="modal-body">
+        <div class="form-group" style="margin-bottom: 0.75rem;">
+          <input type="text" id="pickVideosSearchInput" placeholder="Pesquisar por título de vídeo..." autocomplete="off" />
+        </div>
+        <div class="pick-videos-list" id="pickVideosList">
+          <!-- Videos listed dynamically -->
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast Notification Container -->
+  <div id="toastContainer" class="toast-container"></div>
+
+  <!-- Client Application Script -->
+  <script src="js/app.js?v=23"></script>
+</body>
+</html>
