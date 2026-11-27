@@ -1,0 +1,24 @@
+name: Deploy Produção
+
+on:
+  push:
+    branches:
+      - production
+  workflow_dispatch:
+
+jobs:
+  deploy:
+    name: Deploy no Servidor de Produção
+    runs-on: ubuntu-latest
+    steps:
+      - name: Executar comandos de deploy via SSH
+        uses: appleboy/ssh-action@v1.2.0
+        with:
+          host: ${{ secrets.SSH_HOST }}
+          username: ${{ secrets.SSH_USER }}
+          password: ${{ secrets.SSH_PASSWORD }}
+          port: 22
+          script_stop: true
+          command_timeout: 30m
+          script: |
+            cd /home/docker/viatube/production && git pull && docker compose -f docker-compose-prod.yml build client --no-cache && docker compose -f docker-compose-prod.yml up -d --build
