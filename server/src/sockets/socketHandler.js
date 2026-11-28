@@ -3,6 +3,9 @@ import { config } from '../config/config.js';
 import { roomManager, getPersonalRoomId } from './roomManager.js';
 import { playlistManager } from '../utils/playlistManager.js';
 
+// Unique ID per server process lifetime so reconnecting clients can detect deploys/restarts
+const SERVER_INSTANCE_ID = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
+
 export const setupSocketHandlers = (io) => {
   // Authentication Middleware for all Socket.IO connections
   io.use((socket, next) => {
@@ -23,6 +26,8 @@ export const setupSocketHandlers = (io) => {
   io.on('connection', (socket) => {
     let currentRoomId = null;
     const authUser = socket.user || { name: 'Visitante', id: socket.id };
+
+    socket.emit('server_version', { instanceId: SERVER_INSTANCE_ID });
 
     // User joins a room (validates ownership or invitation)
     socket.on('join_room', ({ roomId, inviteToken }) => {

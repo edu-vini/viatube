@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
   <title>ViaTube - Watch Party Sincronizado</title>
   <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
-  <link rel="stylesheet" href="css/style.css?v=24" />
+  <link rel="stylesheet" href="css/style.css?v=25" />
   <!-- Font Awesome for modern icons -->
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css" />
   <!-- Google Fonts -->
@@ -830,10 +830,23 @@
     </div>
   </div>
 
+  <!-- App Update Available Banner -->
+  <div id="appUpdateBanner" class="app-update-banner hidden" role="status" aria-live="polite">
+    <span class="app-update-text">
+      <i class="fa-solid fa-sparkles"></i> Nova versão disponível
+    </span>
+    <div class="app-update-actions">
+      <button type="button" id="btnReloadForUpdate" class="btn btn-primary btn-sm">Atualizar</button>
+      <button type="button" id="btnDismissUpdate" class="icon-btn" title="Dispensar" aria-label="Dispensar">
+        <i class="fa-solid fa-xmark"></i>
+      </button>
+    </div>
+  </div>
+
   <!-- Toast Notification Container -->
   <div id="toastContainer" class="toast-container"></div>
 
   <!-- Client Application Script -->
-  <script src="js/app.js?v=23"></script>
+  <script src="js/app.js?v=24"></script>
 </body>
 </html>
