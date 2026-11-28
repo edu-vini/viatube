@@ -641,6 +641,25 @@ function startMainApp() {
    Socket.io Connection & Sync Events
    ========================================================================== */
 
+let serverInstanceId = null;
+
+function showUpdateBanner() {
+  const banner = document.getElementById('appUpdateBanner');
+  if (!banner) return;
+  banner.classList.remove('hidden');
+
+  const reloadBtn = document.getElementById('btnReloadForUpdate');
+  const dismissBtn = document.getElementById('btnDismissUpdate');
+  if (reloadBtn && !reloadBtn.dataset.bound) {
+    reloadBtn.dataset.bound = '1';
+    reloadBtn.addEventListener('click', () => window.location.reload());
+  }
+  if (dismissBtn && !dismissBtn.dataset.bound) {
+    dismissBtn.dataset.bound = '1';
+    dismissBtn.addEventListener('click', () => banner.classList.add('hidden'));
+  }
+}
+
 function setupSocket() {
   if (state.socket) {
     state.socket.disconnect();
@@ -651,6 +670,15 @@ function setupSocket() {
       token: state.token
     },
     reconnectionDelayMax: 10000
+  });
+
+  state.socket.on('server_version', ({ instanceId } = {}) => {
+    if (!instanceId) return;
+    if (serverInstanceId === null) {
+      serverInstanceId = instanceId;
+    } else if (serverInstanceId !== instanceId) {
+      showUpdateBanner();
+    }
   });
 
   state.socket.on('connect', () => {
