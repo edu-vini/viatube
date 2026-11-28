@@ -1787,6 +1787,7 @@ html, body {
   /* Player Section */
   .player-section {
     flex-shrink: 0;
+    height: auto;
     display: flex;
     flex-direction: column;
     gap: 0.35rem;
@@ -1795,6 +1796,7 @@ html, body {
   .video-wrapper {
     min-height: unset;
     height: auto;
+    max-height: none;
     width: 100%;
     aspect-ratio: 16 / 9;
     border-radius: var(--radius-md);
