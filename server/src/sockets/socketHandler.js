@@ -145,9 +145,10 @@ export const setupSocketHandlers = (io) => {
     });
 
     // Change current video in the room
-    socket.on('change_video', ({ videoId, videoTitle }) => {
+    socket.on('change_video', ({ videoId, videoTitle, startTime = 0 }) => {
       if (!currentRoomId) return;
 
+      const initialTime = (typeof startTime === 'number' && Number.isFinite(startTime) && startTime > 0) ? startTime : 0;
       const room = roomManager.getOrCreateRoom(currentRoomId);
       // If there was an active playlist and this manual change wasn't triggered by playlist
       if (room.activePlaylist) {
@@ -160,7 +161,8 @@ export const setupSocketHandlers = (io) => {
 
       roomManager.updateVideoState(currentRoomId, {
         videoId,
-        videoTitle
+        videoTitle,
+        startTime: initialTime
       });
 
       const username = authUser.name || 'Alguém';
@@ -168,19 +170,23 @@ export const setupSocketHandlers = (io) => {
       io.in(currentRoomId).emit('video_changed', {
         videoId,
         videoTitle,
+        startTime: initialTime,
         updatedBy: username
       });
 
+      const resumeNote = initialTime > 0
+        ? ` (retomando em ${new Date(initialTime * 1000).toISOString().substr(11, 8).replace(/^00:/, '')})`
+        : '';
       const sysMsg = roomManager.addChatMessage(currentRoomId, {
         sender: 'Sistema',
         isSystem: true,
-        text: `${username} colocou para tocar "${videoTitle || videoId}".`
+        text: `${username} colocou para tocar "${videoTitle || videoId}"${resumeNote}.`
       });
       io.in(currentRoomId).emit('new_message', sysMsg);
     });
 
     // Start playing a playlist in the room
-    socket.on('start_playlist', ({ playlistId, startIndex = 0 }) => {
+    socket.on('start_playlist', ({ playlistId, startIndex = 0, startTime = 0 }) => {
       if (!currentRoomId || !playlistId) return;
 
       const playlist = playlistManager.getById(playlistId);
@@ -189,8 +195,17 @@ export const setupSocketHandlers = (io) => {
         return;
       }
 
+      const initialTime = (typeof startTime === 'number' && Number.isFinite(startTime) && startTime > 0) ? startTime : 0;
       const result = roomManager.setPlaylist(currentRoomId, playlist, startIndex);
       if (!result) return;
+
+      if (initialTime > 0) {
+        roomManager.updateVideoState(currentRoomId, {
+          videoId: result.currentItem.videoId,
+          videoTitle: result.currentItem.title,
+          startTime: initialTime
+        });
+      }
 
       const username = authUser.name || 'Alguém';
 
@@ -198,6 +213,7 @@ export const setupSocketHandlers = (io) => {
       io.in(currentRoomId).emit('video_changed', {
         videoId: result.currentItem.videoId,
         videoTitle: result.currentItem.title,
+        startTime: initialTime,
         updatedBy: username
       });
 

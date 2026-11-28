@@ -3117,6 +3117,11 @@ body.is-phone-landscape .sync-pill {
   color: #f87171;
   border: 1px solid rgba(248, 113, 113, 0.35);
 }
+.video-type-badge.resume {
+  background: rgba(245, 158, 11, 0.15);
+  color: #fbbf24;
+  border: 1px solid rgba(251, 191, 36, 0.35);
+}
 
 .youtube-preview-card {
   display: flex;
