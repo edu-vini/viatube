@@ -829,7 +829,7 @@ function setupSocket() {
     }
     closeViewerLiveStream();
     showToast(`${data.updatedBy} colocou um novo vídeo`, 'info');
-    loadVideo(data.videoId, data.videoTitle, 0, true);
+    loadVideo(data.videoId, data.videoTitle, data.startTime || 0, true);
   });
 
   // Invite token updated by owner
@@ -1254,6 +1254,7 @@ function onYouTubeStateChange(event) {
     });
   } else if (playerState === YT.PlayerState.PAUSED) {
     stopYouTubeTimeTracking();
+    saveCurrentVideoProgress();
     if (state.isRemoteAction) return;
 
     const curTime = (ytPlayer && ytPlayer.getCurrentTime) ? ytPlayer.getCurrentTime() : 0;
@@ -1265,6 +1266,9 @@ function onYouTubeStateChange(event) {
     });
   } else if (playerState === YT.PlayerState.ENDED) {
     stopYouTubeTimeTracking();
+    if (state.currentVideo) {
+      clearVideoProgress(state.currentVideo.id);
+    }
     if (state.currentVideo && state.socket) {
       state.socket.emit('video_ended', { videoId: state.currentVideo.id });
     }
@@ -1290,6 +1294,7 @@ function startYouTubeTimeTracking() {
       }
     }
     lastYtLocalTime = cur;
+    saveCurrentVideoProgressThrottled();
   }, 500);
 }
 
@@ -1344,7 +1349,166 @@ function showNoVideoOverlay() {
   state.currentVideo = null;
 }
 
+/* ==========================================================================
+   Video Playback Progress Persistence (Resume from last position)
+   ========================================================================== */
+
+const RESUME_MIN_SECONDS = 5;
+const RESUME_END_MARGIN_SECONDS = 5;
+const RESUME_SAVE_INTERVAL_MS = 3000;
+let lastProgressSaveAt = 0;
+
+function getVideoProgressStorageKey() {
+  const userId = state.user?.id || 'guest';
+  return `viatube_video_progress_${userId}`;
+}
+
+function loadAllVideoProgress() {
+  try {
+    const raw = localStorage.getItem(getVideoProgressStorageKey());
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    return (parsed && typeof parsed === 'object') ? parsed : {};
+  } catch (e) {
+    return {};
+  }
+}
+
+function persistAllVideoProgress(map) {
+  try {
+    const entries = Object.entries(map);
+    if (entries.length > 200) {
+      entries.sort((a, b) => (b[1]?.updatedAt || 0) - (a[1]?.updatedAt || 0));
+      map = Object.fromEntries(entries.slice(0, 200));
+    }
+    localStorage.setItem(getVideoProgressStorageKey(), JSON.stringify(map));
+  } catch (e) {
+    console.warn('Erro ao salvar progresso do vídeo:', e);
+  }
+}
+
+function getSavedVideoProgress(videoId) {
+  if (!videoId) return null;
+  const map = loadAllVideoProgress();
+  const entry = map[videoId];
+  if (!entry || typeof entry.time !== 'number' || entry.time < RESUME_MIN_SECONDS) {
+    return null;
+  }
+  return entry;
+}
+
+function updateVideoCardResumeBadge(videoId, time) {
+  const card = document.querySelector(`.video-card-item[data-id="${CSS.escape(videoId)}"]`);
+  if (!card) return;
+  const badgesContainer = card.querySelector('.video-card-badges');
+  if (!badgesContainer) return;
+
+  const existing = badgesContainer.querySelector('.video-type-badge.resume');
+  if (!time || time < RESUME_MIN_SECONDS) {
+    if (existing) existing.remove();
+    return;
+  }
+
+  const label = `<i class="fa-solid fa-clock-rotate-left"></i> ${formatTime(time)}`;
+  if (existing) {
+    existing.innerHTML = label;
+  } else {
+    const span = document.createElement('span');
+    span.className = 'video-type-badge resume';
+    span.title = 'Último ponto assistido';
+    span.innerHTML = label;
+    badgesContainer.appendChild(span);
+  }
+}
+
+function saveVideoProgress(videoId, time, duration = 0, title = '') {
+  if (!videoId || typeof time !== 'number' || !Number.isFinite(time)) return;
+
+  if (time < RESUME_MIN_SECONDS) {
+    return;
+  }
+
+  if (duration > 0 && (duration - time <= RESUME_END_MARGIN_SECONDS || (time / duration) >= 0.98)) {
+    clearVideoProgress(videoId);
+    return;
+  }
+
+  const map = loadAllVideoProgress();
+  const roundedTime = Math.floor(time);
+  map[videoId] = {
+    time: roundedTime,
+    duration: duration > 0 ? Math.floor(duration) : 0,
+    updatedAt: Date.now(),
+    title: title || map[videoId]?.title || ''
+  };
+  persistAllVideoProgress(map);
+  updateVideoCardResumeBadge(videoId, roundedTime);
+}
+
+function clearVideoProgress(videoId) {
+  if (!videoId) return;
+  const map = loadAllVideoProgress();
+  if (map[videoId]) {
+    delete map[videoId];
+    persistAllVideoProgress(map);
+  }
+  updateVideoCardResumeBadge(videoId, 0);
+}
+
+function saveCurrentVideoProgress() {
+  if (!state.currentVideo || webrtcState.activeStream || webrtcState.isBroadcasting) return;
+
+  const { id, title } = state.currentVideo;
+  if (id.startsWith('youtube_')) {
+    if (isYtReady && ytPlayer && typeof ytPlayer.getCurrentTime === 'function') {
+      const cur = ytPlayer.getCurrentTime() || 0;
+      const dur = typeof ytPlayer.getDuration === 'function' ? (ytPlayer.getDuration() || 0) : 0;
+      saveVideoProgress(id, cur, dur, title);
+    }
+  } else if (elements.player && elements.player.src) {
+    const cur = elements.player.currentTime || 0;
+    const dur = Number.isFinite(elements.player.duration) ? elements.player.duration : 0;
+    saveVideoProgress(id, cur, dur, title);
+  }
+}
+
+function saveCurrentVideoProgressThrottled() {
+  const now = Date.now();
+  if (now - lastProgressSaveAt < RESUME_SAVE_INTERVAL_MS) return;
+  lastProgressSaveAt = now;
+  saveCurrentVideoProgress();
+}
+
+async function askResumeVideoTime(videoId, videoTitle) {
+  const saved = getSavedVideoProgress(videoId);
+  if (!saved || saved.time < RESUME_MIN_SECONDS) return 0;
+
+  const formattedSaved = formatTime(saved.time);
+  const formattedDuration = saved.duration > 0 ? ` / ${formatTime(saved.duration)}` : '';
+  const resume = await customConfirm({
+    title: 'Retomar reprodução?',
+    message: `Você parou "${videoTitle || 'este vídeo'}" em ${formattedSaved}${formattedDuration}. Deseja retomar de onde parou?`,
+    hint: 'Escolha "Começar do início" para assistir desde 00:00.',
+    confirmText: `Retomar (${formattedSaved})`,
+    cancelText: 'Começar do início',
+    icon: 'fa-solid fa-clock-rotate-left',
+    variant: 'info'
+  });
+
+  if (resume) {
+    return saved.time;
+  }
+  clearVideoProgress(videoId);
+  return 0;
+}
+
+window.addEventListener('beforeunload', saveCurrentVideoProgress);
+window.addEventListener('pagehide', saveCurrentVideoProgress);
+
 function loadVideo(videoId, videoTitle, startTime = 0, shouldPlay = false) {
+  if (state.currentVideo && state.currentVideo.id !== videoId) {
+    saveCurrentVideoProgress();
+  }
   closeViewerLiveStream();
 
   state.currentVideo = { id: videoId, title: videoTitle || videoId };
@@ -1449,6 +1613,7 @@ function setupPlayer() {
   });
 
   player.addEventListener('pause', () => {
+    saveCurrentVideoProgress();
     if (webrtcState.activeStream || webrtcState.isBroadcasting) return;
     if (state.isRemoteAction) return;
     if (!state.currentVideo) return;
@@ -1461,6 +1626,7 @@ function setupPlayer() {
   });
 
   player.addEventListener('seeked', () => {
+    saveCurrentVideoProgress();
     if (webrtcState.activeStream || webrtcState.isBroadcasting) return;
     if (state.isRemoteAction) return;
     if (!state.currentVideo) return;
@@ -1473,7 +1639,16 @@ function setupPlayer() {
     setTimeout(() => setSyncIndicator(false), 500);
   });
 
+  player.addEventListener('timeupdate', () => {
+    if (!player.paused) {
+      saveCurrentVideoProgressThrottled();
+    }
+  });
+
   player.addEventListener('ended', () => {
+    if (state.currentVideo) {
+      clearVideoProgress(state.currentVideo.id);
+    }
     if (state.currentVideo && state.socket) {
       state.socket.emit('video_ended', { videoId: state.currentVideo.id });
     }
@@ -2086,6 +2261,13 @@ function renderVideoList(videos) {
       `;
     }
 
+    const savedProgress = getSavedVideoProgress(v.id);
+    if (savedProgress) {
+      badgesHtml += `
+        <span class="video-type-badge resume" title="Último ponto assistido"><i class="fa-solid fa-clock-rotate-left"></i> ${formatTime(savedProgress.time)}</span>
+      `;
+    }
+
     // Visual Icon / Thumbnail
     let iconClass = 'fa-circle-play';
     let iconStyle = '';
@@ -2127,7 +2309,7 @@ function renderVideoList(videos) {
         <div class="video-card-details">
           <div style="display: flex; align-items: center; justify-content: space-between; gap: 0.4rem;">
             <div class="video-card-title" title="${escapeHtml(v.title)}">${escapeHtml(v.title)}</div>
-            <div style="display: flex; gap: 0.3rem;">${badgesHtml}</div>
+            <div class="video-card-badges" style="display: flex; gap: 0.3rem; flex-wrap: wrap; justify-content: flex-end;">${badgesHtml}</div>
           </div>
           <div class="video-card-meta">
             <span><i class="${isTorrent ? 'fa-solid fa-memory' : (isYoutube ? 'fa-brands fa-youtube' : (isGdrive && !isDownloaded ? 'fa-solid fa-cloud' : 'fa-solid fa-hard-drive'))}"></i> ${v.formattedSize}</span>
@@ -2149,12 +2331,19 @@ function renderVideoList(videos) {
       </div>
     `;
 
-    card.querySelector('.play-video-btn').addEventListener('click', () => {
+    card.querySelector('.play-video-btn').addEventListener('click', async () => {
+      const startTime = await askResumeVideoTime(v.id, v.title);
       state.socket.emit('change_video', {
         videoId: v.id,
-        videoTitle: v.title
+        videoTitle: v.title,
+        startTime
       });
-      showToast(`Iniciando "${v.title}" para todos`, 'success');
+      showToast(
+        startTime > 0
+          ? `Retomando "${v.title}" em ${formatTime(startTime)} para todos`
+          : `Iniciando "${v.title}" para todos`,
+        'success'
+      );
     });
 
     const addToPlBtn = card.querySelector('.add-to-playlist-btn');
@@ -2504,15 +2693,23 @@ function renderPlaylistDetailView(pl) {
   });
 }
 
-function startPlaylistInRoom(playlistId, startIndex = 0) {
+async function startPlaylistInRoom(playlistId, startIndex = 0) {
   if (!state.socket) {
     showToast('Conectando ao servidor...', 'info');
     return;
   }
 
+  let startTime = 0;
+  const pl = state.playlists.find(p => p.id === playlistId);
+  const targetItem = pl && pl.items ? pl.items[startIndex] : null;
+  if (targetItem && targetItem.videoId) {
+    startTime = await askResumeVideoTime(targetItem.videoId, targetItem.title);
+  }
+
   state.socket.emit('start_playlist', {
     playlistId,
-    startIndex
+    startIndex,
+    startTime
   });
 }
 

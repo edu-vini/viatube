@@ -288,13 +288,14 @@ class RoomManager {
     return room.currentTime + elapsedSeconds;
   }
 
-  updateVideoState(roomId, { action, time, videoId, videoTitle }) {
+  updateVideoState(roomId, { action, time, videoId, videoTitle, startTime = 0 }) {
     const room = this.getOrCreateRoom(roomId);
 
     if (videoId !== undefined) {
+      const initialTime = (typeof startTime === 'number' && Number.isFinite(startTime) && startTime > 0) ? startTime : 0;
       room.videoId = videoId;
       room.videoTitle = videoTitle || null;
-      room.currentTime = 0;
+      room.currentTime = initialTime;
       room.isPlaying = true;
       room.lastUpdate = Date.now();
       return room;
