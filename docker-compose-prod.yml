@@ -37,10 +37,9 @@ services:
       context: ./client
       dockerfile: Dockerfile
     restart: unless-stopped
-    environment:
-      VIRTUAL_HOST: ${VIRTUAL_HOST:-tube.viasolutions.com.br}
-      LETSENCRYPT_HOST: ${LETSENCRYPT_HOST:-tube.viasolutions.com.br}
-      VIRTUAL_PORT: 80
+    labels:
+      caddy: ${VIRTUAL_HOST:-tube.viasolutions.com.br}
+      caddy.reverse_proxy: "{{upstreams 80}}"
     depends_on:
       server:
         condition: service_healthy
